@@ -4,7 +4,12 @@ import {
   deleteProduct,
   fetchCategories,
   fetchProducts,
+  fetchProductsByCategory,
 } from "../api/products";
+import CategoryFilter from "../components/CategoryFilter";
+import Pagination from "../components/Pagination";
+import ProductCard from "../components/ProductCard";
+import ProductForm from "../components/ProductForm";
 
 // Read a query parameter from the current browser URL
 function getSearchParam(name, fallback) {
@@ -25,8 +30,6 @@ export default function HomePage() {
   const [error, setError] = useState(null);
 
   // Form & mutation feedback state
-  const [title, setTitle] = useState("");
-  const [price, setPrice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState("");
 
@@ -51,17 +54,14 @@ export default function HomePage() {
 
     Promise.all([
       fetchCategories({ signal: controller.signal }),
-      fetchProducts({ limit, skip, signal: controller.signal }),
+      category
+        ? fetchProductsByCategory(category, { limit, skip, signal: controller.signal })
+        : fetchProducts({ limit, skip, signal: controller.signal }),
     ])
       .then(([categoryList, productsResponse]) => {
         setCategories(categoryList);
 
-        // If a category filter is active, filter the returned products client-side or use category endpoint
-        const items = category
-          ? productsResponse.products.filter((p) => p.category === category)
-          : productsResponse.products;
-
-        setProducts(items);
+        setProducts(productsResponse.products);
         setTotal(productsResponse.total);
         setStatus("success");
       })
@@ -75,26 +75,23 @@ export default function HomePage() {
   }, [category, page]);
 
   // Handle "Add product" via event handler (POST)
-  async function handleAddProduct(e) {
-    e.preventDefault();
-    if (!title.trim() || !price) return;
-
+  async function handleAddProduct({ title, price }) {
     setIsSubmitting(true);
     setFeedback("");
     try {
       const created = await createProduct({
-        title: title.trim(),
-        price: Number(price),
+        title,
+        price,
         category: category || "general",
       });
 
       // Prepend the created product to the top of the current list
       setProducts((prev) => [created, ...prev]);
-      setTitle("");
-      setPrice("");
       setFeedback(`Added "${created.title}" (simulated by DummyJSON).`);
+      return true;
     } catch (err) {
       setFeedback(err.message);
+      return false;
     } finally {
       setIsSubmitting(false);
     }
@@ -134,65 +131,9 @@ export default function HomePage() {
         </span>
       </header>
 
-      {/* Category Filter Controls */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => handleCategoryChange("")}
-          className={`px-3 py-1 rounded border ${
-            category === "" ? "bg-blue-600 text-white" : "bg-white"
-          }`}
-        >
-          All
-        </button>
-        {categories.slice(0, 8).map((cat) => {
-          const slug = typeof cat === "string" ? cat : cat.slug;
-          const label = typeof cat === "string" ? cat : cat.name;
-          return (
-            <button
-              key={slug}
-              type="button"
-              onClick={() => handleCategoryChange(slug)}
-              className={`px-3 py-1 rounded border ${
-                category === slug ? "bg-blue-600 text-white" : "bg-white"
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <CategoryFilter categories={categories} selected={category} onSelect={handleCategoryChange} />
 
-      {/* Add Product Form */}
-      <form
-        onSubmit={handleAddProduct}
-        className="flex flex-wrap gap-3 p-4 border rounded bg-gray-50"
-      >
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Product title"
-          className="border px-3 py-1.5 rounded bg-white"
-          required
-        />
-        <input
-          type="number"
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          placeholder="Price"
-          min="1"
-          className="border px-3 py-1.5 rounded bg-white w-28"
-          required
-        />
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="px-4 py-1.5 rounded bg-blue-600 text-white disabled:opacity-50"
-        >
-          {isSubmitting ? "Saving..." : "Add Product"}
-        </button>
-      </form>
+      <ProductForm onAdd={handleAddProduct} isSubmitting={isSubmitting} />
 
       {feedback && <p className="text-sm text-blue-700">{feedback}</p>}
 
@@ -203,47 +144,12 @@ export default function HomePage() {
       {status === "success" && (
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {products.map((product) => (
-            <li
-              key={product.id}
-              className="p-4 border rounded flex items-center justify-between gap-3"
-            >
-              <div>
-                <h2 className="font-semibold">{product.title}</h2>
-                <p className="text-sm text-gray-600">
-                  ${product.price} · {product.category}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleDelete(product.id)}
-                className="px-3 py-1 text-sm border border-red-300 text-red-600 rounded hover:bg-red-50"
-              >
-                Delete
-              </button>
-            </li>
+            <ProductCard key={product.id} product={product} onDelete={handleDelete} />
           ))}
         </ul>
       )}
 
-      {/* Pagination Controls */}
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          disabled={page <= 1}
-          onClick={() => setPage((p) => Math.max(1, p - 1))}
-          className="px-3 py-1 border rounded disabled:opacity-40"
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          disabled={page >= totalPages}
-          onClick={() => setPage((p) => p + 1)}
-          className="px-3 py-1 border rounded disabled:opacity-40"
-        >
-          Next
-        </button>
-      </div>
+      <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
     </main>
   );
 }
